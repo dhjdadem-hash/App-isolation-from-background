@@ -2,23 +2,45 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-      - name: Unzip and build
+
+      - name: Unzip the project
         run: |
-          unzip -q -o *.zip -d project
-          cd "$(dirname "$(find project -name settings.gradle.kts | head -n 1)")"
+          shopt -s nullglob
+          zips=( *.zip )
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .zip file in the repo root, found: ${zips[*]:-none}."
+            echo "::error::Delete the extra zip(s) and keep only the one you want built."
+            exit 1
+          fi
+          echo "Unzipping ${zips[0]}"
+          rm -rf project
+          unzip -q -o "${zips[0]}" -d project
+
+      - name: Build debug APK
+        run: |
+          proj_dir=$(dirname "$(find project -name settings.gradle.kts -print -quit)")
+          if [ -z "$proj_dir" ] || [ "$proj_dir" = "." ]; then
+            echo "::error::settings.gradle.kts not found inside the zip."
+            exit 1
+          fi
+          cd "$proj_dir"
           gradle assembleDebug --stacktrace
+
       - uses: actions/upload-artifact@v7
         with:
           path: project/**/app-debug.apk
